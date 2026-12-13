@@ -2,6 +2,11 @@ name: Build Mihomo for Xiaomi R2D
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 1'
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -32,11 +37,13 @@ jobs:
             -ldflags "-X '${PKG}.Version=${VERSION}' -X '${PKG}.BuildTime=${BUILD_TIME}' -s -w -buildid=" \
             -o CrashCore
           tar -zcvf CrashCore.tar.gz CrashCore
+          echo "CORE_VERSION=${VERSION}" >> $GITHUB_ENV
 
-      - name: Upload Artifact
-        uses: actions/upload-artifact@v4
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: mihomo-r2d-shellcrash
-          path: |
-            CrashCore
-            CrashCore.tar.gz
+          tag_name: latest
+          name: Mihomo R2D Latest (${{ env.CORE_VERSION }})
+          body: "Auto-built Mihomo (GOARM=5) for Xiaomi R2D. Commit: ${{ env.CORE_VERSION }}"
+          files: CrashCore.tar.gz
+          prerelease: false
