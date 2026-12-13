@@ -1,22 +1,55 @@
-name: Build Mihomo for Xiaomi R2D
+name: Build Mihomo Release for Xiaomi R2D
 
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 4 * * 1'
+    - cron: '0 4 * * *' # 每天北京时间 12:00 仅花 2 秒查一次版本号
 
 permissions:
   contents: write
 
 jobs:
+  check-update:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+      latest_tag: ${{ steps.check.outputs.latest_tag }}
+    steps:
+      - name: Check Upstream Release via API
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          API_URL=$(echo "https://api[.]github[.]com/repos/MetaCubeX/mihomo/releases/latest" | sed 's/\[\.\]/./g')
+          LATEST_TAG=$(curl -s "$API_URL" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+          CURRENT_TAG=$(gh release view latest --json name -q '.name' 2>/dev/null | grep -oE '\([^)]+\)' | tr -d '()' || echo "none")
+          
+          echo "官方最新正式版: ${LATEST_TAG}"
+          echo "仓库当前已编译版: ${CURRENT_TAG}"
+          echo "latest_tag=${LATEST_TAG}" >> $GITHUB_OUTPUT
+          
+          if [ -z "$LATEST_TAG" ]; then
+            echo "获取官方版本失败，跳过本次运行"
+            echo "should_build=false" >> $GITHUB_OUTPUT
+          elif [ "$LATEST_TAG" != "$CURRENT_TAG" ] || [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+            echo "发现新版本或手动触发，准备拉取源码编译..."
+            echo "should_build=true" >> $GITHUB_OUTPUT
+          else
+            echo "版本未变化，直接结束，不拉取源码也不编译。"
+            echo "should_build=false" >> $GITHUB_OUTPUT
+          fi
+
   build:
+    needs: check-update
+    if: needs.check-update.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Mihomo
+      - name: Checkout Mihomo Tag
         uses: actions/checkout@v4
         with:
           repository: MetaCubeX/mihomo
-          ref: Meta
+          ref: ${{ needs.check-update.outputs.latest_tag }}
+          fetch-depth: 1 # 浅克隆，只下载当前版本代码，不下载历史记录
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -30,20 +63,19 @@ jobs:
           GOARCH: arm
           GOARM: 5
         run: |
-          VERSION=$(git describe --tags --always)
+          VERSION=${{ needs.check-update.outputs.latest_tag }}
           BUILD_TIME=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
           PKG=$(echo "github[.]com/metacubex/mihomo/constant" | sed 's/\[\.\]/./g')
           go build -v -trimpath \
             -ldflags "-X '${PKG}.Version=${VERSION}' -X '${PKG}.BuildTime=${BUILD_TIME}' -s -w -buildid=" \
             -o CrashCore
           tar -zcvf CrashCore.tar.gz CrashCore
-          echo "CORE_VERSION=${VERSION}" >> $GITHUB_ENV
 
       - name: Publish to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Mihomo R2D Latest (${{ env.CORE_VERSION }})
-          body: "Auto-built Mihomo (GOARM=5) for Xiaomi R2D. Commit: ${{ env.CORE_VERSION }}"
+          name: Mihomo R2D Release (${{ needs.check-update.outputs.latest_tag }})
+          body: "Auto-built official release ${{ needs.check-update.outputs.latest_tag }} (GOARM=5) for Xiaomi R2D."
           files: CrashCore.tar.gz
           prerelease: false
