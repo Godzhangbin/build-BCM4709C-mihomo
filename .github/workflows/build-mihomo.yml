@@ -18,26 +18,25 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Build ARMv7
+      - name: Build ARMv5/v7 Compatible
         env:
           CGO_ENABLED: 0
           GOOS: linux
           GOARCH: arm
-          GOARM: 7
+          GOARM: 5
         run: |
           VERSION=$(git describe --tags --always)
           BUILD_TIME=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
           PKG=$(echo "github[.]com/metacubex/mihomo/constant" | sed 's/\[\.\]/./g')
           go build -v -trimpath \
-            -tags "with_gvisor" \
             -ldflags "-X '${PKG}.Version=${VERSION}' -X '${PKG}.BuildTime=${BUILD_TIME}' -s -w -buildid=" \
-            -o mihomo-linux-armv7
-          gzip -k mihomo-linux-armv7
+            -o CrashCore
+          tar -zcvf CrashCore.tar.gz CrashCore
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mihomo-r2d-armv7
+          name: mihomo-r2d-shellcrash
           path: |
-            mihomo-linux-armv7
-            mihomo-linux-armv7.gz
+            CrashCore
+            CrashCore.tar.gz
